@@ -1,3 +1,7 @@
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+
 import {Input} from '../../src/action/input'
 import {SyncDirection} from '../../src/action/sync_direction'
 import {
@@ -106,6 +110,38 @@ describe('DefaultVmFileSystemSynchronizer', () => {
         '/home/runner'
       ])
     })
+  })
+
+  it('excludes the exact disk path from both directions of synchronization', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cpa-sync-test-'))
+    try {
+      const syncRoot = path.join(directory, 'workspace')
+      const diskDirectory = path.join(syncRoot, 'disks')
+      const alias = path.join(directory, 'disk-directory')
+      fs.mkdirSync(diskDirectory, {recursive: true})
+      fs.symlinkSync(diskDirectory, alias)
+
+      const synchronizer = new DefaultVmFileSystemSynchronizer({
+        input: jasmine.createSpyObj<Input>('Input', [], {
+          extraDiskPath: path.join(alias, 'disk [1]*?.raw')
+        }),
+        user: 'user',
+        guestHomeDirectory: '/home/runner',
+        hostHomeDirectory: syncRoot
+      })
+      const pattern = '/disks/disk \\[1]\\*\\?.raw'
+      for (const command of [
+        synchronizer.synchronizePathsCommand(),
+        synchronizer.synchronizeBackCommand()
+      ]) {
+        const args = command.args
+        const index = args.indexOf(pattern)
+        expect(index).toBeGreaterThan(0)
+        expect(args[index - 1]).toEqual('--exclude')
+      }
+    } finally {
+      fs.rmSync(directory, {recursive: true, force: true})
+    }
   })
 })
 

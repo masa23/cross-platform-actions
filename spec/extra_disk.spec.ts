@@ -74,4 +74,11 @@ describe('sparse disk creation', () => {
     expect(() => createSparseDisk(file, 1024)).toThrow()
     expect(fs.readFileSync(file, 'utf8')).toEqual('existing data')
   })
+
+  it('allows retrying after the disk could not be sized', () => {
+    expect(() => createSparseDisk(file, Infinity)).toThrow()
+    expect(fs.existsSync(file)).toBeFalse()
+    createSparseDisk(file, 512)
+    expect(fs.statSync(file).size).toEqual(512)
+  })
 })

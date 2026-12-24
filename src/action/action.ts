@@ -213,9 +213,11 @@ export class Action {
   }
 
   get extraDiskImage(): string | undefined {
-    return this.input.extraDiskSize === 0
-      ? undefined
-      : path.join(this.tempPath, 'extra-disk.raw')
+    if (this.input.extraDiskSize === 0) return undefined
+
+    return (
+      this.input.extraDiskPath || path.join(this.tempPath, 'extra-disk.raw')
+    )
   }
 
   async unarchive(type: string, archivePath: string): Promise<string> {
@@ -403,7 +405,7 @@ class InitialRunPreparer implements RunPreparer {
     const extraDisk = this.action.extraDiskImage
     if (extraDisk !== undefined) {
       core.info(
-        `Creating sparse disk: ${this.action.input.extraDiskSize} bytes`
+        `Creating sparse disk at ${extraDisk}: ${this.action.input.extraDiskSize} bytes`
       )
       createSparseDisk(extraDisk, this.action.input.extraDiskSize)
     }

@@ -1,4 +1,5 @@
 import * as core from '@actions/core'
+import * as path from 'path'
 import * as architecture from '../architectures/kind'
 import {Shell, toShell} from './shell'
 import {Variant, toVariant, validVariants} from './variant'
@@ -29,6 +30,7 @@ export class Input {
   private shutdownVm_?: boolean
   private variant_?: Variant
   private extraDiskSize_?: number
+  private extraDiskPath_?: string
 
   constructor(host: Host = defaultHost()) {
     this.host = host
@@ -112,6 +114,17 @@ export class Input {
     }
 
     return (this.extraDiskSize_ = size)
+  }
+
+  get extraDiskPath(): string {
+    if (this.extraDiskPath_ !== undefined) return this.extraDiskPath_
+
+    const value = core.getInput('extra_disk_path')
+    if (value === '' || this.extraDiskSize === 0)
+      return (this.extraDiskPath_ = '')
+
+    const workspace = process.env['GITHUB_WORKSPACE'] ?? process.cwd()
+    return (this.extraDiskPath_ = path.resolve(workspace, value))
   }
 
   get cpuCount(): number {
@@ -211,6 +224,9 @@ export class Input {
     for (const component of components) hash.update(component.toString())
     if (this.extraDiskSize !== 0) {
       hash.update(`:extra_disk_size=${this.extraDiskSize}`)
+      if (this.extraDiskPath !== '') {
+        hash.update(`:extra_disk_path=${this.extraDiskPath}`)
+      }
     }
 
     return hash.digest('hex')

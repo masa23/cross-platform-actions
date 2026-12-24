@@ -23,6 +23,9 @@ export function createSparseDisk(file: fs.PathLike, size: number): void {
   const descriptor = fs.openSync(file, 'wx', 0o600)
   try {
     fs.ftruncateSync(descriptor, size)
+  } catch (error) {
+    fs.rmSync(file, {force: true})
+    throw error
   } finally {
     fs.closeSync(descriptor)
   }

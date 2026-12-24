@@ -229,6 +229,7 @@ This section lists the available inputs for the action.
 | `memory`                | ❌       | `6G`              | string  | The amount of memory for the virtual machine.                                                                                                                                                                                                                |
 | `cpu_count`             | ❌       | `2`               | integer | The number of CPU cores for the virtual machine.                                                                                                                                                                                                             |
 | `extra_disk_size`       | ❌       | `""`              | string  | Size of one additional empty sparse disk, for example `100G`. See [Additional disk](#additional-disk-extra_disk_size). QEMU only. |
+| `extra_disk_path`       | ❌       | `""`              | string  | Runner-side file path for the additional sparse disk. See [Additional disk](#additional-disk-extra_disk_size). |
 | `variant`               | ❌       | `default`         | string  | Which variant of the operating system to run. See [Variants](#variants-variant). Valid values are `default` and, where the platform has it, `microvm`.                                                                                                       |
 | `image_url`             | ❌       | ❌                | string  | URL a custom VM image that should be used in place of the default ones.                                                                                                                                                                                      |
 | `sync_files`            | ❌       | `true`            | string  | Specifies if the local files should be synchronized to the virtual machine and in which direction. Valid values are `true`, `false`, `runner-to-vm` and `vm-to-runner`. `true` synchronizes files in both directions. `false` disables file synchronization. |
@@ -258,6 +259,7 @@ sizes and suffixes such as `GB` or `GiB` are not supported.
     operating_system: freebsd
     version: '13.0'
     extra_disk_size: 100G
+    extra_disk_path: ${{ runner.temp }}/extra-disk.raw
 
 - name: Inspect the additional disk
   shell: cpa.sh {0}
@@ -272,12 +274,18 @@ after the OS and resources disks. Device names depend on the guest; inspect
 the disks before partitioning or formatting. The action does not partition,
 format or mount the additional disk.
 
-The host file is sparse: creating it allocates almost no data blocks, but
-guest writes consume runner disk space. The requested size does not reserve
-that much host storage. The disk is temporary job data, outside the workspace
-file synchronization, and remains attached across subsequent steps and guest
-reboots. If invoking the action again to reuse a running VM, specify the same
-size; changing or removing it is rejected by the input consistency check.
+The host file is sparse and grows as the guest writes data. The requested size
+does not reserve that much runner storage. Set `extra_disk_path` to choose the
+file location, for example on a separate runner volume. Relative paths are
+resolved from `GITHUB_WORKSPACE`. The parent directory must already exist and
+be writable by the runner. When starting a new VM, the file must not already
+exist. With `extra_disk_path` omitted, the action uses `extra-disk.raw` in its
+temporary directory under `/tmp`.
+
+The disk is excluded from workspace file synchronization and remains attached
+across subsequent steps and guest reboots. To reuse a running VM, keep the same
+size and path settings. The action leaves the file on the runner. For a fresh
+VM, use a new path or remove the old image after the previous VM stops.
 
 This input supports QEMU guests, including the NetBSD `microvm` variant. It
 is not supported on VAX (SIMH). When building a fork, run `npm ci`,
