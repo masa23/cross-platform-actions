@@ -113,7 +113,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['13.0', '15.0']
+        include:
+          - version: '13.0'
+            disk_path: ''
+          - version: '15.0'
+            disk_path: 'workspace extra,disk.raw'
+    env:
+      EXTRA_DISK_PATH: ${{ matrix.disk_path }}
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -126,15 +132,29 @@ jobs:
           operating_system: freebsd
           version: ${{ matrix.version }}
           extra_disk_size: 100G
+          extra_disk_path: ${{ matrix.disk_path }}
           shell: sh
 
-      - name: Verify capacity and write a partition table
-        shell: cpa.sh {0}
+      - name: Verify capacity, file exclusion, and write a partition table
+        shell: cpa.sh {0} --environment-variables EXTRA_DISK_PATH
         run: |
           set -eu
           test "$(sudo diskinfo /dev/vtbd2 | awk '{print $3}')" = 107374182400
           sudo gpart create -s gpt vtbd2
           sudo gpart add -t freebsd-ufs -s 16M vtbd2
+          if [ -n "${EXTRA_DISK_PATH:-}" ]; then
+            test ! -e "$EXTRA_DISK_PATH"
+            printf 'guest file\n' > "$EXTRA_DISK_PATH"
+            # Give the guest file a newer timestamp so rsync -u would copy it.
+            touch -t 209901010000 "$EXTRA_DISK_PATH"
+            touch "$EXTRA_DISK_PATH.check"
+          fi
+
+      - name: Verify the runner disk was created and protected from file sync
+        if: matrix.disk_path != ''
+        run: |
+          test -f "$EXTRA_DISK_PATH.check"
+          test "$(stat -c %s -- "$EXTRA_DISK_PATH")" = 107374182400
 
       - name: Reuse VM with the same disk
         uses: ./
@@ -142,6 +162,7 @@ jobs:
           operating_system: freebsd
           version: ${{ matrix.version }}
           extra_disk_size: 100G
+          extra_disk_path: ${{ matrix.disk_path }}
           shell: sh
 
       - name: Verify partition table survived reuse

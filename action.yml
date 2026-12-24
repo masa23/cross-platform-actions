@@ -46,6 +46,14 @@ inputs:
       Size of one additional empty sparse disk, for example 100G. Accepts
       bytes (a multiple of 512) or binary K, M, G, T suffixes. QEMU only.
     default: ''
+  extra_disk_path:
+    required: false
+    description: |
+      Runner-side path for the additional sparse disk. Relative paths are
+      resolved from the workspace. The parent directory must already exist
+      and the file must be absent when starting a new VM. Defaults to a
+      temporary file under /tmp. Applies when extra_disk_size is set.
+    default: ''
   variant:
     required: false
     description: |

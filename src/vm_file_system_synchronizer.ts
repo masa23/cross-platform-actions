@@ -1,4 +1,6 @@
 import * as core from '@actions/core'
+import * as fs from 'fs'
+import * as path from 'path'
 
 import flatMap from 'array.prototype.flatmap'
 
@@ -70,6 +72,7 @@ export class DefaultVmFileSystemSynchronizer
         this.rsyncFlags,
         '--exclude', '_actions/cross-platform-actions/action',
         ...flatMap(excludePaths, p => ['--exclude', p]),
+        ...this.extraDiskExcludeArgs,
         toDirectoryPath(this.hostHomeDirectory),
         stripDirectoryPath(this.rsyncTarget)
       ]
@@ -81,6 +84,7 @@ export class DefaultVmFileSystemSynchronizer
       program: 'rsync',
       args: [
         this.rsyncFlags,
+        ...this.extraDiskExcludeArgs,
         toDirectoryPath(this.rsyncTarget),
         stripDirectoryPath(this.hostHomeDirectory)
       ]
@@ -103,6 +107,31 @@ export class DefaultVmFileSystemSynchronizer
     core.info('Syncing back files')
     const cmd = this.synchronizeBackCommand()
     await this.executor.execute(cmd.program, cmd.args)
+  }
+
+  private get extraDiskExcludeArgs(): string[] {
+    const disk = this.input.extraDiskPath
+    if (!disk) return []
+
+    const root = fs.realpathSync(this.hostHomeDirectory)
+    const directory = fs.realpathSync(path.dirname(disk))
+    const relative = path.relative(
+      root,
+      path.join(directory, path.basename(disk))
+    )
+    if (
+      relative === '' ||
+      relative === '..' ||
+      relative.startsWith(`..${path.sep}`)
+    )
+      return []
+
+    const pattern = `/${relative}`
+    // rsync treats backslashes as escapes only when a glob character is present.
+    const literal = /[[?*]/.test(pattern)
+      ? pattern.replace(/[\\[?*]/g, '\\$&')
+      : pattern
+    return ['--exclude', literal]
   }
 
   private get shouldSyncFiles(): boolean {
@@ -132,10 +161,10 @@ export class DefaultVmFileSystemSynchronizer
   }
 }
 
-function toDirectoryPath(path: string): string {
-  return path.endsWith('/') ? path : `${path}/`
+function toDirectoryPath(directory: string): string {
+  return directory.endsWith('/') ? directory : `${directory}/`
 }
 
-function stripDirectoryPath(path: string): string {
-  return path.endsWith('/') ? path.slice(0, -1) : path
+function stripDirectoryPath(directory: string): string {
+  return directory.endsWith('/') ? directory.slice(0, -1) : directory
 }

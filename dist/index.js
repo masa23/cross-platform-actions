@@ -175,9 +175,9 @@ class Action {
         return this.operatingSystem.createVirtualMachine(hypervisorDirectory, resourcesDirectory, firmwareDirectory, this.input, Object.assign(Object.assign({}, config), { diskImage: path.join(resourcesDirectory, this.targetDiskName), resourcesDiskImage: this.resourceDisk.diskPath, extraDiskImage: this.extraDiskImage }));
     }
     get extraDiskImage() {
-        return this.input.extraDiskSize === 0
-            ? undefined
-            : path.join(this.tempPath, 'extra-disk.raw');
+        if (this.input.extraDiskSize === 0)
+            return undefined;
+        return (this.input.extraDiskPath || path.join(this.tempPath, 'extra-disk.raw'));
     }
     unarchive(type, archivePath) {
         return __awaiter(this, void 0, void 0, function* () {
@@ -309,7 +309,7 @@ class InitialRunPreparer {
             yield this.action.operatingSystem.prepareDisk(diskImagePath, this.action['targetDiskName'], resourcesDirectory);
             const extraDisk = this.action.extraDiskImage;
             if (extraDisk !== undefined) {
-                core.info(`Creating sparse disk: ${this.action.input.extraDiskSize} bytes`);
+                core.info(`Creating sparse disk at ${extraDisk}: ${this.action.input.extraDiskSize} bytes`);
                 (0, extra_disk_1.createSparseDisk)(extraDisk, this.action.input.extraDiskSize);
             }
         });
@@ -766,6 +766,7 @@ var __importStar = (this && this.__importStar) || function (mod) {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.Input = void 0;
 const core = __importStar(__nccwpck_require__(2186));
+const path = __importStar(__nccwpck_require__(1017));
 const architecture = __importStar(__nccwpck_require__(656));
 const shell_1 = __nccwpck_require__(9044);
 const variant_1 = __nccwpck_require__(2002);
@@ -850,6 +851,16 @@ class Input {
         }
         return (this.extraDiskSize_ = size);
     }
+    get extraDiskPath() {
+        var _a;
+        if (this.extraDiskPath_ !== undefined)
+            return this.extraDiskPath_;
+        const value = core.getInput('extra_disk_path');
+        if (value === '' || this.extraDiskSize === 0)
+            return (this.extraDiskPath_ = '');
+        const workspace = (_a = process.env['GITHUB_WORKSPACE']) !== null && _a !== void 0 ? _a : process.cwd();
+        return (this.extraDiskPath_ = path.resolve(workspace, value));
+    }
     get cpuCount() {
         if (this.cpuCount_ !== undefined)
             return this.cpuCount_;
@@ -927,6 +938,9 @@ class Input {
             hash.update(component.toString());
         if (this.extraDiskSize !== 0) {
             hash.update(`:extra_disk_size=${this.extraDiskSize}`);
+            if (this.extraDiskPath !== '') {
+                hash.update(`:extra_disk_path=${this.extraDiskPath}`);
+            }
         }
         return hash.digest('hex');
     }
@@ -1633,6 +1647,10 @@ function createSparseDisk(file, size) {
     const descriptor = fs.openSync(file, 'wx', 0o600);
     try {
         fs.ftruncateSync(descriptor, size);
+    }
+    catch (error) {
+        fs.rmSync(file, { force: true });
+        throw error;
     }
     finally {
         fs.closeSync(descriptor);
@@ -4568,6 +4586,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.DefaultVmFileSystemSynchronizer = exports.commandToShellString = void 0;
 const core = __importStar(__nccwpck_require__(2186));
+const fs = __importStar(__nccwpck_require__(7147));
+const path = __importStar(__nccwpck_require__(1017));
 const array_prototype_flatmap_1 = __importDefault(__nccwpck_require__(9092));
 const utility_1 = __nccwpck_require__(2857);
 const sync_direction_1 = __nccwpck_require__(3377);
@@ -4599,6 +4619,7 @@ class DefaultVmFileSystemSynchronizer {
                 this.rsyncFlags,
                 '--exclude', '_actions/cross-platform-actions/action',
                 ...(0, array_prototype_flatmap_1.default)(excludePaths, p => ['--exclude', p]),
+                ...this.extraDiskExcludeArgs,
                 toDirectoryPath(this.hostHomeDirectory),
                 stripDirectoryPath(this.rsyncTarget)
             ]
@@ -4609,6 +4630,7 @@ class DefaultVmFileSystemSynchronizer {
             program: 'rsync',
             args: [
                 this.rsyncFlags,
+                ...this.extraDiskExcludeArgs,
                 toDirectoryPath(this.rsyncTarget),
                 stripDirectoryPath(this.hostHomeDirectory)
             ]
@@ -4633,6 +4655,24 @@ class DefaultVmFileSystemSynchronizer {
             yield this.executor.execute(cmd.program, cmd.args);
         });
     }
+    get extraDiskExcludeArgs() {
+        const disk = this.input.extraDiskPath;
+        if (!disk)
+            return [];
+        const root = fs.realpathSync(this.hostHomeDirectory);
+        const directory = fs.realpathSync(path.dirname(disk));
+        const relative = path.relative(root, path.join(directory, path.basename(disk)));
+        if (relative === '' ||
+            relative === '..' ||
+            relative.startsWith(`..${path.sep}`))
+            return [];
+        const pattern = `/${relative}`;
+        // rsync treats backslashes as escapes only when a glob character is present.
+        const literal = /[[?*]/.test(pattern)
+            ? pattern.replace(/[\\[?*]/g, '\\$&')
+            : pattern;
+        return ['--exclude', literal];
+    }
     get shouldSyncFiles() {
         return (this.input.syncFiles === sync_direction_1.SyncDirection.runner_to_vm ||
             this.input.syncFiles === sync_direction_1.SyncDirection.both);
@@ -4652,11 +4692,11 @@ class DefaultVmFileSystemSynchronizer {
     }
 }
 exports.DefaultVmFileSystemSynchronizer = DefaultVmFileSystemSynchronizer;
-function toDirectoryPath(path) {
-    return path.endsWith('/') ? path : `${path}/`;
+function toDirectoryPath(directory) {
+    return directory.endsWith('/') ? directory : `${directory}/`;
 }
-function stripDirectoryPath(path) {
-    return path.endsWith('/') ? path.slice(0, -1) : path;
+function stripDirectoryPath(directory) {
+    return directory.endsWith('/') ? directory.slice(0, -1) : directory;
 }
 //# sourceMappingURL=vm_file_system_synchronizer.js.map
 
